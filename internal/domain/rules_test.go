@@ -96,6 +96,14 @@ func TestGrowingTrend(t *testing.T) {
 	if IsGrowingTrend(mk(5, 6), 3) {
 		t.Errorf("样本不足不算增长")
 	}
+	// 只看最近 count 条样本：较早的较高旧观测（或迟到补录）不得否决末尾的有效增长。
+	if !IsGrowingTrend(mk(20, 16, 17, 18), 3) {
+		t.Errorf("最近三次 16→17→18 严格增长，较早的高值 20 不应否决")
+	}
+	// 回落出现在最近窗口内才算未增长；末尾最近三次递增应判增长。
+	if IsGrowingTrend(mk(16, 17, 18, 17), 3) {
+		t.Errorf("最近三次 17→18→17 出现回落，不应判定为增长")
+	}
 }
 
 // TestMeasureCoversWindow 措施窗口覆盖判定。

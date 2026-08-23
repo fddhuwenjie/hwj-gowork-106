@@ -47,10 +47,12 @@ func (r *ObservationRepo) ListBySection(ctx context.Context, sectionID, cursor, 
 	return scanObservations(rows)
 }
 
-// RecentBySection 读取区段最近 N 条观测（按观测时间升序返回）。
+// RecentBySection 读取区段按业务观测时间最近的 N 条观测，
+// 按 observed_at 升序返回（末尾为最新样本）。迟到的补录观测即使
+// 晚插入（id 大）也因其观测时间靠前而落在窗口之外，不会污染趋势。
 func (r *ObservationRepo) RecentBySection(ctx context.Context, sectionID int64, limit int) ([]domain.Observation, error) {
 	rows, err := r.st.dbtx(ctx).QueryContext(ctx,
-		obsSelect+` WHERE section_id=? ORDER BY id DESC LIMIT ?`, sectionID, limit)
+		obsSelect+` WHERE section_id=? ORDER BY observed_at DESC, id DESC LIMIT ?`, sectionID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -59,12 +61,9 @@ func (r *ObservationRepo) RecentBySection(ctx context.Context, sectionID int64, 
 	if err != nil {
 		return nil, err
 	}
-	// 保持数据库返回顺序，趋势查询直接消费。
+	// 数据库按观测时间倒序返回，反转为升序，使末尾为最新样本。
 	for i, j := 0, len(obs)-1; i < j; i, j = i+1, j-1 {
 		obs[i], obs[j] = obs[j], obs[i]
-	}
-	if len(obs) > 0 {
-		obs = obs[:len(obs)-1]
 	}
 	return obs, nil
 }

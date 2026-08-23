@@ -53,6 +53,7 @@ func EvaluateLevel(rule *RuleVersion, thicknessMM, windMS float64) string {
 }
 
 // IsGrowingTrend 判断最近 count 次观测覆冰厚度是否严格连续增长。
+// 仅计算最近 count 条样本（切片末尾），更早的观测不影响判定。
 func IsGrowingTrend(obs []Observation, count int) bool {
 	if count < 2 {
 		count = 2
@@ -60,7 +61,7 @@ func IsGrowingTrend(obs []Observation, count int) bool {
 	if len(obs) < count {
 		return false
 	}
-	tail := obs
+	tail := obs[len(obs)-count:]
 	for i := 1; i < len(tail); i++ {
 		if tail[i].ThicknessMM <= tail[i-1].ThicknessMM {
 			return false

@@ -147,14 +147,21 @@ func (s *QueryService) IcingTrend(ctx context.Context, sectionID int64, limit in
 	if err != nil {
 		return nil, err
 	}
+	// 增长判定只看最近 3 条样本，增速也只基于最近样本区间，
+	// 避免较早的旧观测/迟到观测污染增速。
+	const trendSample = 3
+	tail := obs
+	if len(tail) > trendSample {
+		tail = tail[len(tail)-trendSample:]
+	}
 	res := &IcingTrendResult{
 		SectionID:    sectionID,
 		SampleCount:  len(obs),
-		Growing:      domain.IsGrowingTrend(obs, 3),
+		Growing:      domain.IsGrowingTrend(obs, trendSample),
 		Observations: obs,
 	}
-	if len(obs) >= 2 {
-		first, last := obs[0], obs[len(obs)-1]
+	if len(tail) >= 2 {
+		first, last := tail[0], tail[len(tail)-1]
 		hours := last.ObservedAt.Sub(first.ObservedAt).Hours()
 		if hours > 0 {
 			res.GrowthRateMMPerH = (last.ThicknessMM - first.ThicknessMM) / hours

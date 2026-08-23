@@ -77,11 +77,13 @@ func (r *RuleRepo) DisableOthers(ctx context.Context, id int64) error {
 	return err
 }
 
-// Enable 启用指定版本。
+// Enable 启用指定版本（draft 或被替换的 disabled 历史版本均可重新启用）。
+// 状态合法性由 EnsureTransition 在调用方保证；此处不做 status 过滤，否则被替换的
+// 历史版本（disabled）会因不匹配 draft 而被误判为版本冲突，无法回切。
 func (r *RuleRepo) Enable(ctx context.Context, id int64, now time.Time) error {
 	res, err := r.st.dbtx(ctx).ExecContext(ctx,
-		`UPDATE rule_versions SET status=?, enabled_at=? WHERE id=? AND status=?`,
-		domain.RuleEnabled, fmtTime(now), id, domain.RuleDraft)
+		`UPDATE rule_versions SET status=?, enabled_at=? WHERE id=?`,
+		domain.RuleEnabled, fmtTime(now), id)
 	if err != nil {
 		return err
 	}

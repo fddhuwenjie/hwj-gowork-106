@@ -13,7 +13,8 @@ var transitions = map[string]map[string][]string{
 	"rule": {
 		RuleDraft:    {RuleEnabled, RuleDisabled},
 		RuleEnabled:  {RuleDisabled},
-		RuleDisabled: {RuleDisabled},
+		// 被替换（停用）的历史版本允许重新启用，以支持版本回切；全库唯一启用版本由 Enable 事务保证。
+		RuleDisabled: {RuleEnabled, RuleDisabled},
 	},
 	"ticket": {
 		TicketDraft:     {TicketSubmitted, TicketCancelled},

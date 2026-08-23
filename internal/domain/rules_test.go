@@ -29,6 +29,10 @@ func TestTransitions(t *testing.T) {
 		{"warning", WarningOpen, WarningAcknowledged, true},
 		{"warning", WarningClosed, WarningOpen, false},
 		{"rule", RuleDraft, RuleEnabled, true},
+		// 被替换（停用）的历史版本允许重新启用，支持版本回切。
+		{"rule", RuleDisabled, RuleEnabled, true},
+		// 已启用版本不可重复启用（启用是单向的）。
+		{"rule", RuleEnabled, RuleEnabled, false},
 	}
 	for _, c := range cases {
 		if got := CanTransition(c.entity, c.from, c.to); got != c.ok {

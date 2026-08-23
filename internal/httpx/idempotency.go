@@ -62,7 +62,7 @@ func Idempotent(store IdemStore, scope string, next Handler) Handler {
 		sum := sha256.Sum256(body)
 		reqHash := hex.EncodeToString(sum[:])
 
-		rec, err := store.GetIdem(r.Context(), "", key)
+		rec, err := store.GetIdem(r.Context(), scope, key)
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func Idempotent(store IdemStore, scope string, next Handler) Handler {
 			cw.status = http.StatusOK
 		}
 		if cw.status < 500 {
-			if err := store.SaveIdem(r.Context(), "", key, reqHash, cw.buf.String(), cw.status); err != nil {
+			if err := store.SaveIdem(r.Context(), scope, key, reqHash, cw.buf.String(), cw.status); err != nil {
 				return err
 			}
 		}

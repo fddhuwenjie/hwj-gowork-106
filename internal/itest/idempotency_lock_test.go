@@ -88,6 +88,145 @@ func TestIdempotentTicketCreate(t *testing.T) {
 	}
 }
 
+// isolateTicket 把作业票经 HTTP 走到 isolated：提交→审批→措施确认→启用。
+func isolateTicket(t *testing.T, tsURL string, f fixture, ticketNo string, ws, we time.Time) int64 {
+	t.Helper()
+	base := tsURL + "/api/v1"
+	post := func(path string, body any) (int, map[string]any) {
+		code, resp, _ := httpDo(t, "POST", base+path, body, nil)
+		return code, resp
+	}
+	code, resp := post("/tickets", map[string]any{
+		"ticket_no": ticketNo, "line_id": f.LineID, "circuit_id": f.CircuitID,
+		"device_id": f.DeviceID, "applicant": "乙",
+		"window_start": ws.Format(time.RFC3339), "window_end": we.Format(time.RFC3339),
+	})
+	if code != http.StatusCreated {
+		t.Fatalf("创建票失败: %d %v", code, resp)
+	}
+	tid := int64(resp["id"].(float64))
+	ver := int64(resp["version"].(float64))
+	code, _ = post(fmt.Sprintf("/tickets/%d/submit", tid), map[string]any{"version": ver, "actor": "乙"})
+	if code != http.StatusOK {
+		t.Fatalf("提交失败: %d", code)
+	}
+	code, resp = post(fmt.Sprintf("/tickets/%d/approve", tid), map[string]any{"version": ver + 1, "actor": "长"})
+	ver = int64(resp["version"].(float64))
+	mFrom, mUntil := ws.Add(-30*time.Minute), we.Add(time.Hour)
+	for _, secID := range []int64{f.Section1, f.Section2} {
+		for _, mtype := range []string{"isolation", "grounding"} {
+			code, resp = post(fmt.Sprintf("/tickets/%d/measures", tid), map[string]any{
+				"section_id": secID, "type": mtype, "applied_by": "乙",
+				"effective_from":  mFrom.Format(time.RFC3339),
+				"effective_until": mUntil.Format(time.RFC3339),
+			})
+			if code != http.StatusCreated {
+				t.Fatalf("布置措施失败: %d %v", code, resp)
+			}
+			mid := int64(resp["id"].(float64))
+			mver := int64(resp["version"].(float64))
+			code, _ = post(fmt.Sprintf("/measures/%d/confirm", mid), map[string]any{"version": mver, "confirmed_by": "丙"})
+			if code != http.StatusOK {
+				t.Fatalf("确认措施失败: %d", code)
+			}
+		}
+	}
+	code, _ = post(fmt.Sprintf("/tickets/%d/activate", tid), map[string]any{"version": ver, "actor": "长"})
+	if code != http.StatusOK {
+		t.Fatalf("启用失败: %d", code)
+	}
+	return tid
+}
+
+// TestIdempotentCrossScope 跨业务作用域共用幂等键：
+// 同一幂等键先用于创建作业票（tickets 作用域），之后又用于封存另一张已完成隔离的
+// 作业票（seal 作用域）。不同业务作用域应各自保存和校验幂等结果，因此封存必须照常
+// 生成批次，而不是回放或拒绝于建票作用域的结果。
+func TestIdempotentCrossScope(t *testing.T) {
+	s := newStack(t)
+	f := s.setupFixture(t)
+	ts := s.newHTTP(t)
+
+	const key = "shared-cross-scope-key"
+	headers := map[string]string{"Idempotency-Key": key}
+
+	// 1) 幂等键先用于创建作业票 A（tickets 作用域）。
+	wsA, weA := testBase.Add(time.Hour), testBase.Add(4*time.Hour)
+	createBody := map[string]any{
+		"ticket_no": "T-X-A", "line_id": f.LineID, "circuit_id": f.CircuitID,
+		"device_id": f.DeviceID, "applicant": "甲",
+		"window_start": wsA.Format(time.RFC3339), "window_end": weA.Format(time.RFC3339),
+	}
+	codeA, respA, _ := httpDo(t, "POST", ts.URL+"/api/v1/tickets", createBody, headers)
+	if codeA != http.StatusCreated {
+		t.Fatalf("建票 A 失败: %d %v", codeA, respA)
+	}
+
+	// 2) 另一张作业票 B 走到 isolated，随后用同一个幂等键在 seal 作用域封存。
+	wsB, weB := testBase.Add(10*time.Hour), testBase.Add(13*time.Hour)
+	tidB := isolateTicket(t, ts.URL, f, "T-X-B", wsB, weB)
+
+	_, tB, _ := httpDo(t, "GET", ts.URL+"/api/v1/tickets/"+fmt.Sprint(tidB), nil, nil)
+	verB := int64(tB["version"].(float64))
+	if tB["status"] != domain.TicketIsolated {
+		t.Fatalf("票 B 应为 isolated, 实际 %v", tB["status"])
+	}
+
+	sealBody := map[string]any{"version": verB, "actor": "长"}
+	codeSeal, respSeal, hdrSeal := httpDo(t, "POST",
+		ts.URL+"/api/v1/tickets/"+fmt.Sprint(tidB)+"/seal", sealBody, headers)
+
+	// 封存是 seal 作用域的首个使用，必须成功生成批次。
+	if codeSeal != http.StatusCreated {
+		t.Fatalf("跨作用域封存应成功生成批次, 实际 %d %v (replay=%q)",
+			codeSeal, respSeal, hdrSeal.Get("X-Idempotent-Replay"))
+	}
+	if hdrSeal.Get("X-Idempotent-Replay") == "true" {
+		t.Fatalf("跨作用域封存不得回放 tickets 作用域的响应")
+	}
+	batchNo, _ := respSeal["batch_no"].(string)
+	if batchNo == "" || respSeal["status"] != domain.BatchExecuting {
+		t.Fatalf("封存响应应为新建批次, 实际 %v", respSeal)
+	}
+
+	// 批次确实落库一张。
+	_, batches, _ := httpDo(t, "GET", ts.URL+"/api/v1/batches?limit=100", nil, nil)
+	if items := batches["items"].([]any); len(items) != 1 {
+		t.Fatalf("应仅生成 1 张批次, 实际 %d", len(items))
+	}
+
+	// 3) 同作用域重放仍然有效：再次用同一键封存同一票 → 回放首次封存响应。
+	codeReplay, respReplay, hdrReplay := httpDo(t, "POST",
+		ts.URL+"/api/v1/tickets/"+fmt.Sprint(tidB)+"/seal", sealBody, headers)
+	if codeReplay != http.StatusCreated {
+		t.Fatalf("同作用域重放应返回首次状态码, 实际 %d", codeReplay)
+	}
+	if hdrReplay.Get("X-Idempotent-Replay") != "true" {
+		t.Fatalf("同作用域重放应标记 X-Idempotent-Replay: true")
+	}
+	if respSeal["id"] != respReplay["id"] {
+		t.Fatalf("重放响应必须与首次封存一致")
+	}
+
+	// 重放不得新增批次。
+	_, batches2, _ := httpDo(t, "GET", ts.URL+"/api/v1/batches?limit=100", nil, nil)
+	if items := batches2["items"].([]any); len(items) != 1 {
+		t.Fatalf("重放不得新增批次, 实际 %d", len(items))
+	}
+
+	// 4) 建票作用域的同键重放也仍有效（确认未因 seal 作用域写入而被污染）。
+	codeA2, respA2, hdrA2 := httpDo(t, "POST", ts.URL+"/api/v1/tickets", createBody, headers)
+	if codeA2 != http.StatusCreated {
+		t.Fatalf("tickets 作用域重放应返回首次状态码, 实际 %d", codeA2)
+	}
+	if hdrA2.Get("X-Idempotent-Replay") != "true" {
+		t.Fatalf("tickets 作用域重放应标记 X-Idempotent-Replay: true")
+	}
+	if respA["id"] != respA2["id"] {
+		t.Fatalf("tickets 作用域重放响应必须与首次一致")
+	}
+}
+
 // TestOptimisticLock 乐观锁：过期版本更新必须冲突。
 func TestOptimisticLock(t *testing.T) {
 	s := newStack(t)

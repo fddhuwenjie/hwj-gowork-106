@@ -72,7 +72,8 @@ func (r *MeasureRepo) ReleaseByTicket(ctx context.Context, ticketID int64, now t
 	return err
 }
 
-// ListExpiring 读取即将失效且所属票仍未关闭的措施。
+// ListExpiring 读取即将失效的措施：仅未释放且所属票仍处于活动作业（非 closed/cancelled）。
+// 已释放的历史措施不得与当前执行票混入即将失效清单。
 func (r *MeasureRepo) ListExpiring(ctx context.Context, before time.Time) ([]domain.Measure, error) {
 	rows, err := r.st.dbtx(ctx).QueryContext(ctx,
 		`SELECT m.id, m.ticket_id, m.section_id, m.type, m.applied_by, m.applied_at,
@@ -80,8 +81,10 @@ func (r *MeasureRepo) ListExpiring(ctx context.Context, before time.Time) ([]dom
 		   m.version, m.created_at, m.updated_at
 		 FROM measures m JOIN tickets t ON t.id = m.ticket_id
 		 WHERE m.effective_until <= ?
+		   AND m.status != ?
+		   AND t.status NOT IN (?, ?)
 		 ORDER BY m.effective_until`,
-		fmtTime(before))
+		fmtTime(before), domain.MeasureReleased, domain.TicketClosed, domain.TicketCancelled)
 	if err != nil {
 		return nil, err
 	}

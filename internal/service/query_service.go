@@ -182,7 +182,7 @@ func (s *QueryService) ExpiringMeasures(ctx context.Context, withinHours int) ([
 		out = append(out, ExpiringMeasureItem{
 			Measure:        m,
 			TicketNo:       t.TicketNo,
-			RemainingHours: m.EffectiveFrom.Sub(now).Hours(),
+			RemainingHours: m.EffectiveUntil.Sub(now).Hours(),
 		})
 	}
 	return out, nil

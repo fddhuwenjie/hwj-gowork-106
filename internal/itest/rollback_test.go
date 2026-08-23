@@ -3,6 +3,7 @@ package itest
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -172,6 +173,15 @@ func TestMeasureExpireQuery(t *testing.T) {
 	}
 	if len(items) != 4 {
 		t.Fatalf("期望 4 条即将失效措施, 实际 %d", len(items))
+	}
+	// 剩余小时须按有效截止时间计算（非负）：截止 we，查询时刻 we-2h → 剩余 2 小时。
+	for _, it := range items {
+		if it.RemainingHours < 0 {
+			t.Fatalf("剩余小时不得为负, 实际 %v", it.RemainingHours)
+		}
+		if math.Abs(it.RemainingHours-2) > 1e-6 {
+			t.Fatalf("剩余小时期望 2.0, 实际 %v", it.RemainingHours)
+		}
 	}
 	// 1 小时阈值内查不到
 	items, err = s.Queries.ExpiringMeasures(chainCtx, 1)

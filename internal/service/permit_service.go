@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"icesvc/internal/audit"
 	"icesvc/internal/clock"
@@ -44,9 +43,10 @@ func (s *PermitService) Revoke(ctx context.Context, id, version int64, actor, re
 }
 
 // ExpireDue 许可到期处理（后台作业调用），返回处理条数。
+// 边界语义与 domain.Permit.Effective 一致：到达 expires_at 时刻即视为到期，
+// 故截止时间取当前时钟，仓储以 expires_at <= now 命中边界许可。
 func (s *PermitService) ExpireDue(ctx context.Context) (int, error) {
-	cutoff := s.clk.Now().Add(-time.Minute)
-	due, err := s.r.Permits.ListDueExpired(ctx, cutoff)
+	due, err := s.r.Permits.ListDueExpired(ctx, s.clk.Now())
 	if err != nil {
 		return 0, err
 	}

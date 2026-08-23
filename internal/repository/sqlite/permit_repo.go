@@ -85,9 +85,11 @@ func (r *PermitRepo) SetStatus(ctx context.Context, id, version int64, status, r
 }
 
 // ListDueExpired 读取已到期仍处 issued 状态的许可。
+// 边界包含：到达 expires_at 时刻即视为到期（expires_at <= now），
+// 与 domain.Permit.Effective 的 now.Before(expires_at) 语义一致。
 func (r *PermitRepo) ListDueExpired(ctx context.Context, now time.Time) ([]domain.Permit, error) {
 	rows, err := r.st.dbtx(ctx).QueryContext(ctx,
-		permitSelect+` WHERE status=? AND expires_at < ? ORDER BY expires_at, id`,
+		permitSelect+` WHERE status=? AND expires_at <= ? ORDER BY expires_at, id`,
 		domain.PermitIssued, fmtTime(now))
 	if err != nil {
 		return nil, err

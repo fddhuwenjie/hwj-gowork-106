@@ -178,6 +178,53 @@ func TestPermitExpireJob(t *testing.T) {
 	}
 }
 
+// TestPermitExpireBoundary 到达 expires_at 的边界时刻即应到期。
+// 复现稳定失败：原先边界时刻仍保留 issued，只有越过 1 分钟安全裕度后才失效。
+func TestPermitExpireBoundary(t *testing.T) {
+	s := newStack(t)
+	f := s.setupFixture(t)
+	batch := chainToSealedBatch(t, s, f)
+	rs, err := s.Restorations.Apply(chainCtx, batch.ID, "戊", "", "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Restorations.Review(chainCtx, rs.ID, rs.Version, "己", true, "", "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	permit, err := s.Repos.Permits.Get(chainCtx, result.Permit.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 到期前一刻：未到期，不处理，许可保持 issued
+	s.Clk.Set(permit.ExpiresAt.Add(-time.Second))
+	n, err := s.Permits.ExpireDue(chainCtx)
+	if err != nil || n != 0 {
+		t.Fatalf("到期前一刻不得处理, n=%d err=%v", n, err)
+	}
+	before, _ := s.Repos.Permits.Get(chainCtx, permit.ID)
+	if before.Status != domain.PermitIssued {
+		t.Fatalf("到期前许可应保持 issued, 实际 %s", before.Status)
+	}
+
+	// 时钟精确推进到 expires_at 边界
+	s.Clk.Set(permit.ExpiresAt)
+
+	// 边界时刻即应完成状态更新，留下可查询结果
+	n, err = s.Permits.ExpireDue(chainCtx)
+	if err != nil {
+		t.Fatalf("到期处理出错: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("边界时刻到期应处理 1 条, 实际 %d", n)
+	}
+	p, _ := s.Repos.Permits.Get(chainCtx, permit.ID)
+	if p.Status != domain.PermitExpired {
+		t.Fatalf("边界时刻许可应已 expired, 实际 %s", p.Status)
+	}
+}
+
 // TestPermitRevoke 许可撤销。
 func TestPermitRevoke(t *testing.T) {
 	s := newStack(t)

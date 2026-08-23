@@ -316,6 +316,7 @@ func (s *BatchService) RecheckFailed(ctx context.Context, batchID int64) error {
 }
 
 // checkReadingsQualified 校验读数完整覆盖且全部达标。
+// 批次封存时已冻结规则版本，复测判定始终按该冻结版本，不受后续启用新版本影响。
 func (s *BatchService) checkReadingsQualified(ctx context.Context, b *domain.Batch) error {
 	sectionIDs, err := s.r.Batches.SectionIDs(ctx, b.ID)
 	if err != nil {
@@ -325,10 +326,7 @@ func (s *BatchService) checkReadingsQualified(ctx context.Context, b *domain.Bat
 	if err != nil {
 		return err
 	}
-	rule, err := s.r.Rules.Enabled(ctx)
-	if rule == nil {
-		return domain.RuleViolation("当前没有可用风险规则")
-	}
+	rule, err := s.r.Rules.Get(ctx, b.RuleVersionID)
 	if err != nil {
 		return err
 	}

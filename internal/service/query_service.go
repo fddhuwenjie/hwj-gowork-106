@@ -80,10 +80,8 @@ func (s *QueryService) UnfinishedSections(ctx context.Context) ([]UnfinishedSect
 		if err != nil {
 			return nil, err
 		}
-		rule, err := s.r.Rules.Enabled(ctx)
-		if rule == nil {
-			return nil, domain.NotFound("风险规则版本", b.RuleVersionID)
-		}
+		// 按批次封存时冻结的规则版本判断，不受后续启用新版本影响。
+		rule, err := s.r.Rules.Get(ctx, b.RuleVersionID)
 		if err != nil {
 			return nil, err
 		}

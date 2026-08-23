@@ -108,7 +108,8 @@ func (s *QueryService) UnfinishedSections(ctx context.Context) ([]UnfinishedSect
 	return out, nil
 }
 
-// DeviceConflicts 设备冲突：同一设备在时间范围内窗口重叠的票对。
+// DeviceConflicts 设备冲突：同一设备上窗口真的相交的票对。
+// 仅比较会实际占用设备的有效状态；票据窗口必须真正重叠（左闭右开）才算冲突。
 func (s *QueryService) DeviceConflicts(ctx context.Context, from, to time.Time) ([]DeviceConflictItem, error) {
 	devices, err := s.r.Devices.List(ctx, 0, 1000)
 	if err != nil {
@@ -122,6 +123,10 @@ func (s *QueryService) DeviceConflicts(ctx context.Context, from, to time.Time) 
 		}
 		for i := 0; i < len(tickets); i++ {
 			for j := i + 1; j < len(tickets); j++ {
+				// 仓储已按时间范围预筛，仍需确认两张票窗口真的相交，避免同设备非重叠窗口误报。
+				if !tickets[i].Overlaps(&tickets[j]) {
+					continue
+				}
 				out = append(out, DeviceConflictItem{
 					DeviceID: d.ID, DeviceCode: d.Code,
 					TicketAID: tickets[i].ID, TicketANo: tickets[i].TicketNo,

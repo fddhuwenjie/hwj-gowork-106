@@ -109,13 +109,19 @@ func (r *TicketRepo) ListUpcoming(ctx context.Context, status string, before tim
 	return scanTickets(rows)
 }
 
-// ListOverlappingByDevice 读取设备在时间范围内的占用票（设备冲突查询）。
+// ListOverlappingByDevice 读取设备在时间范围内被占用的票（设备冲突查询）。
+// 仅比较会实际占用设备的有效状态（已审批/已隔离/执行中/已封存），
+// 不含草稿、已提交、已取消、已关闭等不占用设备的票据。
 func (r *TicketRepo) ListOverlappingByDevice(ctx context.Context, deviceID int64, from, to time.Time) ([]domain.Ticket, error) {
+	statuses := domain.ConflictingTicketStatuses()
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(statuses)), ",")
+	args := []any{deviceID, fmtTime(to), fmtTime(from)}
+	for _, s := range statuses {
+		args = append(args, s)
+	}
 	rows, err := r.st.dbtx(ctx).QueryContext(ctx,
 		ticketSelect+` WHERE device_id=? AND window_start < ? AND window_end > ?
-		   AND status IN (?,?,?,?,?) ORDER BY window_start`,
-		deviceID, fmtTime(to), fmtTime(from),
-		domain.TicketDraft, domain.TicketCancelled, domain.TicketExecuting, domain.TicketSealed, domain.TicketSubmitted)
+		   AND status IN (`+marks+`) ORDER BY window_start`, args...)
 	if err != nil {
 		return nil, err
 	}

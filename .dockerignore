@@ -1,0 +1,19 @@
+# 版本控制
+.git
+.gitignore
+
+# 本地运行产物
+*.db
+*.db-wal
+*.db-shm
+ice.db
+
+# 编辑器与系统
+.DS_Store
+.idea
+.vscode
+
+# 测试与临时
+*.test
+coverage.out
+tmp/

@@ -52,13 +52,13 @@ func (r *MeasureRepo) ListByTicket(ctx context.Context, ticketID int64) ([]domai
 	return scanMeasures(rows)
 }
 
-// Confirm 乐观锁确认措施。
+// Confirm 乐观锁确认措施：仅 applied 状态可首次确认，已确认的措施不得被重复确认覆盖。
 func (r *MeasureRepo) Confirm(ctx context.Context, id, version int64, by string, at time.Time) error {
 	res, err := r.st.dbtx(ctx).ExecContext(ctx,
 		`UPDATE measures SET status=?, confirmed_by=?, confirmed_at=?, version=version+1, updated_at=?
-		 WHERE id=? AND version=? AND status IN (?,?)`,
+		 WHERE id=? AND version=? AND status=?`,
 		domain.MeasureConfirmed, by, fmtTime(at), fmtTime(at), id, version,
-		domain.MeasureApplied, domain.MeasureConfirmed)
+		domain.MeasureApplied)
 	if err != nil {
 		return err
 	}

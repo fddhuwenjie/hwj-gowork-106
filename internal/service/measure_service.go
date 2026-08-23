@@ -70,8 +70,9 @@ func (s *MeasureService) Confirm(ctx context.Context, id, version int64, confirm
 	if err != nil {
 		return nil, err
 	}
-	if m.Status == domain.MeasureReleased {
-		return nil, domain.StateIllegal("measure", m.Status, domain.MeasureConfirmed)
+	// 已确认或已释放的措施均不允许再次确认：首次确认事实必须保持不变。
+	if err := domain.EnsureTransition("measure", m.Status, domain.MeasureConfirmed); err != nil {
+		return nil, err
 	}
 	if confirmedBy == "" {
 		return nil, domain.Validation("确认人 confirmed_by 不能为空")

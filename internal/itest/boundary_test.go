@@ -144,6 +144,82 @@ func TestMeasureWindowValidity(t *testing.T) {
 	}
 }
 
+// TestMeasureConfirmIdempotent 已确认措施的重复确认必须失败，并保持首次确认事实不变。
+// 同时验证尚未确认的措施仍能正常完成首次确认。
+func TestMeasureConfirmIdempotent(t *testing.T) {
+	s := newStack(t)
+	f := s.setupFixture(t)
+	ws, we := testBase.Add(time.Hour), testBase.Add(4*time.Hour)
+	tk := makeTicket(t, s, f, "T-CI", ws, we)
+	if _, err := s.Tickets.Approve(chainCtx, tk.ID, tk.Version, "调度长"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 未确认的隔离措施：首次确认应成功
+	m, err := s.Measures.Add(chainCtx, tk.ID, &domain.Measure{
+		SectionID: f.Section1, Type: domain.MeasureIsolation, AppliedBy: "乙",
+		EffectiveFrom: ws, EffectiveUntil: we,
+	}, "tester")
+	if err != nil {
+		t.Fatalf("布置措施失败: %v", err)
+	}
+	firstConfirmedAt := s.Clk.Now()
+	confirmed, err := s.Measures.Confirm(chainCtx, m.ID, m.Version, "确认人甲", "tester")
+	if err != nil {
+		t.Fatalf("首次确认应成功: %v", err)
+	}
+	if confirmed.ConfirmedBy != "确认人甲" || confirmed.ConfirmedAt == nil ||
+		!confirmed.ConfirmedAt.Equal(firstConfirmedAt) || confirmed.Status != domain.MeasureConfirmed {
+		t.Fatalf("首次确认事实不正确: by=%s at=%v status=%s",
+			confirmed.ConfirmedBy, confirmed.ConfirmedAt, confirmed.Status)
+	}
+	firstVersion := confirmed.Version
+
+	// 过一段时间另一名确认人再次提交确认：必须失败
+	s.Clk.Advance(2 * time.Hour)
+	again, err := s.Measures.Confirm(chainCtx, m.ID, firstVersion, "确认人乙", "tester")
+	if err == nil {
+		t.Fatalf("已确认措施重复确认必须失败, 实际成功: %+v", again)
+	}
+	de, ok := err.(*domain.Error)
+	if !ok {
+		t.Fatalf("期望 *domain.Error, 实际 %T: %v", err, err)
+	}
+	if de.Code != domain.CodeStateIllegal {
+		t.Fatalf("期望 STATE_ILLEGAL, 实际 %s", de.Code)
+	}
+
+	// 查询结果必须保持首次确认人、确认时间、版本不变
+	got, err := s.Repos.Measures.Get(chainCtx, m.ID)
+	if err != nil {
+		t.Fatalf("读取措施失败: %v", err)
+	}
+	if got.ConfirmedBy != "确认人甲" {
+		t.Fatalf("首次确认人被覆盖: 期望 确认人甲, 实际 %s", got.ConfirmedBy)
+	}
+	if got.ConfirmedAt == nil || !got.ConfirmedAt.Equal(firstConfirmedAt) {
+		t.Fatalf("首次确认时间被覆盖: 期望 %v, 实际 %v", firstConfirmedAt, got.ConfirmedAt)
+	}
+	if got.Version != firstVersion {
+		t.Fatalf("版本号被覆盖: 期望 %d, 实际 %d", firstVersion, got.Version)
+	}
+	if got.Status != domain.MeasureConfirmed {
+		t.Fatalf("状态应保持 confirmed, 实际 %s", got.Status)
+	}
+
+	// 尚未确认的措施仍应能正常完成首次确认
+	m2, err := s.Measures.Add(chainCtx, tk.ID, &domain.Measure{
+		SectionID: f.Section2, Type: domain.MeasureGrounding, AppliedBy: "乙",
+		EffectiveFrom: ws, EffectiveUntil: we,
+	}, "tester")
+	if err != nil {
+		t.Fatalf("布置第二项措施失败: %v", err)
+	}
+	if _, err := s.Measures.Confirm(chainCtx, m2.ID, m2.Version, "确认人甲", "tester"); err != nil {
+		t.Fatalf("尚未确认的措施首次确认应成功: %v", err)
+	}
+}
+
 // TestActivationRequiresMeasures 作业启用前措施必须齐备且确认（事务 T1 完整性）。
 func TestActivationRequiresMeasures(t *testing.T) {
 	s := newStack(t)

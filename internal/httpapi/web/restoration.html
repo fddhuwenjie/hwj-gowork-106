@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>复电风险查询 - 输电线路覆冰监测</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>复电风险查询</h1>
+    <nav>
+      <a href="/">覆冰预警</a>
+      <a href="/orchestration.html">融冰编排</a>
+      <a href="/restoration.html" class="active">复电风险</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2>复电前置条件缺口</h2>
+      <button id="loadGaps">刷新缺口</button>
+      <table>
+        <thead><tr><th>批次ID</th><th>批次号</th><th>状态</th><th>缺口</th></tr></thead>
+        <tbody id="gapRows"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>隔离措施即将失效任务</h2>
+      <div class="toolbar">
+        <input id="withinHours" type="number" min="1" value="4" placeholder="阈值(小时)">
+        <button id="loadExpiring">查询</button>
+      </div>
+      <table>
+        <thead><tr><th>票号</th><th>区段</th><th>类型</th><th>失效时间</th><th>剩余(小时)</th></tr></thead>
+        <tbody id="expiringRows"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>调度许可</h2>
+      <div class="toolbar">
+        <select id="permitStatus">
+          <option value="">全部</option>
+          <option value="issued">已签发</option>
+          <option value="revoked">已撤销</option>
+          <option value="expired">已到期</option>
+        </select>
+        <button id="loadPermits">刷新</button>
+      </div>
+      <table>
+        <thead><tr><th>ID</th><th>许可号</th><th>批次</th><th>签发人</th><th>到期时间</th><th>状态</th></tr></thead>
+        <tbody id="permitRows"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>initRestorationPage();</script>
+</body>
+</html>

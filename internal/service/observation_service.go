@@ -77,20 +77,8 @@ func (s *ObservationService) Record(ctx context.Context, o *domain.Observation, 
 	return o, nil
 }
 
-// ListBySection 分页查询区段观测。
+// ListBySection 分页查询区段观测。等级取入库时刻写入的值，不随规则切换重算，
+// 保证历史记录与当时入库结果一致（观测为不可变事实）。
 func (s *ObservationService) ListBySection(ctx context.Context, sectionID, cursor, limit int64) ([]domain.Observation, error) {
-	observations, err := s.r.Observations.ListBySection(ctx, sectionID, cursor, limit)
-	if err != nil {
-		return nil, err
-	}
-	rule, err := s.r.Rules.Enabled(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range observations {
-		if observations[i].Level == "" {
-			observations[i].Level = domain.EvaluateLevel(rule, observations[i].ThicknessMM, observations[i].WindMS)
-		}
-	}
-	return observations, nil
+	return s.r.Observations.ListBySection(ctx, sectionID, cursor, limit)
 }

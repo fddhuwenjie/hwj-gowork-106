@@ -36,10 +36,10 @@ func (r *ObservationRepo) Create(ctx context.Context, o *domain.Observation) err
 	return nil
 }
 
-// ListBySection 按区段稳定分页（按主键升序）。
+// ListBySection 按区段稳定分页（按主键升序）。等级取入库时刻写入的值，不随规则切换重算。
 func (r *ObservationRepo) ListBySection(ctx context.Context, sectionID, cursor, limit int64) ([]domain.Observation, error) {
 	rows, err := r.st.dbtx(ctx).QueryContext(ctx,
-		observationListSelect+` WHERE section_id=? AND id > ? ORDER BY id LIMIT ?`, sectionID, cursor, limit)
+		obsSelect+` WHERE section_id=? AND id > ? ORDER BY id LIMIT ?`, sectionID, cursor, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -87,9 +87,6 @@ func (r *ObservationRepo) ListAfterID(ctx context.Context, afterID, limit int64)
 	defer rows.Close()
 	return scanObservations(rows)
 }
-
-const observationListSelect = `SELECT id, station_id, section_id, observed_at, thickness_mm,
-	temperature_c, wind_ms, humidity_pct, "" AS level, late, batch_id, created_at FROM observations`
 
 const obsSelect = `SELECT id, station_id, section_id, observed_at, thickness_mm,
 	temperature_c, wind_ms, humidity_pct, level, late, batch_id, created_at FROM observations`

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>融冰编排 - 输电线路覆冰监测</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>融冰编排</h1>
+    <nav>
+      <a href="/">覆冰预警</a>
+      <a href="/orchestration.html" class="active">融冰编排</a>
+      <a href="/restoration.html">复电风险</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    <section class="card">
+      <h2>融冰批次</h2>
+      <div class="toolbar">
+        <select id="batchStatus">
+          <option value="">全部</option>
+          <option value="executing">执行中</option>
+          <option value="sealed">已封存</option>
+          <option value="completed">已完成</option>
+          <option value="failed">已失败</option>
+        </select>
+        <button id="refreshBatches">刷新</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>ID</th><th>批次号</th><th>票ID</th><th>状态</th><th>封存时间</th><th>操作</th></tr>
+        </thead>
+        <tbody id="batchRows"></tbody>
+      </table>
+      <div class="pager">
+        <button id="batchPrev">上一页</button>
+        <button id="batchNext">下一页</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>批次详情与巡检复测</h2>
+      <div class="toolbar">
+        <input id="batchIdInput" type="number" min="1" placeholder="批次 ID">
+        <button id="loadBatch">加载批次</button>
+      </div>
+      <pre id="batchDetail" class="detail"></pre>
+      <form id="readingForm" class="form-grid hidden">
+        <label>区段 ID<input name="section_id" type="number" required></label>
+        <label>复测时间<input name="measured_at" type="datetime-local" required></label>
+        <label>复测厚度(mm)<input name="thickness_mm" type="number" step="0.1" required></label>
+        <label>复测人<input name="measured_by" required></label>
+        <button type="submit">提交读数</button>
+      </form>
+      <div id="readingMsg" class="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>计划融冰未完成区段</h2>
+      <button id="loadUnfinished">查询</button>
+      <table>
+        <thead><tr><th>批次</th><th>区段</th><th>区段编码</th><th>原因</th></tr></thead>
+        <tbody id="unfinishedRows"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>initOrchestrationPage();</script>
+</body>
+</html>

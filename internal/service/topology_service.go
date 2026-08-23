@@ -108,7 +108,10 @@ func (s *TopologyService) CreateCircuit(ctx context.Context, lineID int64, c *do
 	now := s.clk.Now()
 	c.Status = domain.StatusActive
 	c.CreatedAt, c.UpdatedAt = now, now
-	if err := s.r.Circuits.Create(ctx, c); err != nil {
+	// 回路行与区段关联行必须原子写入：任一关联失败整体回滚，禁止留下部分数据。
+	if err := s.r.Tx.InTx(ctx, func(ctx context.Context) error {
+		return s.r.Circuits.Create(ctx, c)
+	}); err != nil {
 		return nil, err
 	}
 	s.record(ctx, "circuit", c.ID, domain.AuditCreate, actor, c)

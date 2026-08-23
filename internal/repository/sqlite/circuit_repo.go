@@ -13,7 +13,7 @@ type CircuitRepo struct{ st *Store }
 // NewCircuitRepo 创建回路仓储。
 func NewCircuitRepo(st *Store) *CircuitRepo { return &CircuitRepo{st} }
 
-// Create 回路建档（含覆盖区段，同事务）。
+// Create 回路建档（含覆盖区段，须在调用方事务内执行：回路行与区段关联行原子写入）。
 func (r *CircuitRepo) Create(ctx context.Context, c *domain.Circuit) error {
 	res, err := r.st.dbtx(ctx).ExecContext(ctx,
 		`INSERT INTO circuits(line_id, code, name, status, version, created_at, updated_at)
@@ -24,12 +24,9 @@ func (r *CircuitRepo) Create(ctx context.Context, c *domain.Circuit) error {
 	}
 	c.ID, _ = res.LastInsertId()
 	c.Version = 1
-	seen := map[int64]bool{}
+	// 重复区段已在领域层 Validate 拒绝；此处仍依赖 circuit_sections 主键 (circuit_id, section_id)
+	// 兜底，若中途任一关联失败则由调用方事务整体回滚，禁止留下部分数据。
 	for i, sid := range c.SectionIDs {
-		if seen[sid] {
-			return domain.Conflict("回路覆盖区段存在重复")
-		}
-		seen[sid] = true
 		if _, err := r.st.dbtx(ctx).ExecContext(ctx,
 			`INSERT INTO circuit_sections(circuit_id, section_id, order_no) VALUES(?,?,?)`,
 			c.ID, sid, i+1); err != nil {
@@ -60,6 +57,9 @@ func (r *CircuitRepo) Get(ctx context.Context, id int64) (*domain.Circuit, error
 }
 
 // ListByLine 列出线路全部回路。
+//
+// 区段 ID 必须在外层 rows 关闭后统一读取：库连接 SetMaxOpenConns(1)，
+// 外层查询占用唯一连接期间再发起 SectionIDs 查询会自锁等待，故先收集回路再批量取区段。
 func (r *CircuitRepo) ListByLine(ctx context.Context, lineID int64) ([]domain.Circuit, error) {
 	rows, err := r.st.dbtx(ctx).QueryContext(ctx,
 		`SELECT id, line_id, code, name, status, version, created_at, updated_at
@@ -67,14 +67,25 @@ func (r *CircuitRepo) ListByLine(ctx context.Context, lineID int64) ([]domain.Ci
 	if err != nil {
 		return nil, err
 	}
+	out, err := scanCircuits(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].SectionIDs, err = r.SectionIDs(ctx, out[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// scanCircuits 扫描并关闭一组回路行。
+func scanCircuits(rows *sql.Rows) ([]domain.Circuit, error) {
 	defer rows.Close()
 	var out []domain.Circuit
 	for rows.Next() {
 		c, err := scanCircuit(rows)
-		if err != nil {
-			return nil, err
-		}
-		c.SectionIDs, err = r.SectionIDs(ctx, c.ID)
 		if err != nil {
 			return nil, err
 		}

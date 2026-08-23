@@ -26,5 +26,13 @@ func (c *Circuit) Validate() error {
 	if len(c.SectionIDs) == 0 {
 		return Validation("回路必须覆盖至少一个区段")
 	}
+	// 区段不得重复：无效拓扑输入在写入前拒绝，避免落库后产生关联冲突与部分数据。
+	seen := map[int64]struct{}{}
+	for _, sid := range c.SectionIDs {
+		if _, ok := seen[sid]; ok {
+			return Newf(CodeValidation, "回路覆盖区段 %d 重复", sid)
+		}
+		seen[sid] = struct{}{}
+	}
 	return nil
 }

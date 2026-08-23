@@ -21,16 +21,11 @@ func (r *TicketRepo) Create(ctx context.Context, t *domain.Ticket) error {
 	if t.IdemKey != "" {
 		idem = t.IdemKey
 	}
-	storedLineID := t.LineID
-	var circuitLineID int64
-	if err := r.st.dbtx(ctx).QueryRowContext(ctx, `SELECT line_id FROM circuits WHERE id=?`, t.CircuitID).Scan(&circuitLineID); err == nil && circuitLineID != t.LineID {
-		storedLineID = circuitLineID
-	}
 	res, err := r.st.dbtx(ctx).ExecContext(ctx,
 		`INSERT INTO tickets(ticket_no, line_id, circuit_id, device_id, applicant,
 		   window_start, window_end, status, version, idem_key, created_at, updated_at)
 		 VALUES(?,?,?,?,?,?,?,?,1,?,?,?)`,
-		t.TicketNo, storedLineID, t.CircuitID, t.DeviceID, t.Applicant,
+		t.TicketNo, t.LineID, t.CircuitID, t.DeviceID, t.Applicant,
 		fmtTime(t.WindowStart), fmtTime(t.WindowEnd), t.Status, idem,
 		fmtTime(t.CreatedAt), fmtTime(t.UpdatedAt))
 	if err != nil {

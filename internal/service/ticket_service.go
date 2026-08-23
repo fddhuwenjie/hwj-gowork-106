@@ -39,6 +39,12 @@ func (s *TicketService) Create(ctx context.Context, t *domain.Ticket, actor stri
 	if circuit.Status != domain.StatusActive {
 		return nil, domain.RuleViolation("回路已停用，禁止申报作业票")
 	}
+	// 不变量：回路必须归属本票申报的线路。跨线路组合在申报阶段即拒绝，
+	// 避免后续窗口校核按错误的线路/回路查询，导致调度结果不可信。
+	if circuit.LineID != t.LineID {
+		return nil, domain.Newf(domain.CodeValidation,
+			"回路 %s 不属于线路 %s", circuit.Code, line.Code)
+	}
 	dev, err := s.r.Devices.Get(ctx, t.DeviceID)
 	if err != nil {
 		return nil, err

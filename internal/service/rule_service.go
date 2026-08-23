@@ -38,16 +38,18 @@ func (s *RuleService) Create(ctx context.Context, rv *domain.RuleVersion, actor 
 }
 
 // Enable 启用规则版本（事务：其余版本置 disabled，全库仅一个启用）。
+// 校验与变更全部在同一事务内：目标不存在或状态非法时整体回滚，失败请求不改变任何规则状态。
 func (s *RuleService) Enable(ctx context.Context, id int64, actor string) (*domain.RuleVersion, error) {
-	if err := s.r.Rules.DisableOthers(ctx, id); err != nil {
-		return nil, err
-	}
 	err := s.r.Tx.InTx(ctx, func(ctx context.Context) error {
 		rv, err := s.r.Rules.Get(ctx, id)
 		if err != nil {
 			return err
 		}
 		if err := domain.EnsureTransition("rule", rv.Status, domain.RuleEnabled); err != nil {
+			return err
+		}
+		// 校验通过后再变更：将其余版本置 disabled（须与启用同事务，避免失败请求中途落库）。
+		if err := s.r.Rules.DisableOthers(ctx, id); err != nil {
 			return err
 		}
 		if err := s.r.Rules.Enable(ctx, id, s.clk.Now()); err != nil {

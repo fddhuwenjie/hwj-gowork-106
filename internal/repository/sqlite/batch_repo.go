@@ -88,10 +88,10 @@ func (r *BatchRepo) SetStatus(ctx context.Context, id, version int64, status str
 	return checkAffected(ctx, r.st.dbtx(ctx), res, "batches", "融冰批次", id)
 }
 
-// AddSections 写入批次覆盖区段（快照明细表）。
+// AddSections 写入批次覆盖区段（快照明细表）；加入调用方事务以支持整体回滚。
 func (r *BatchRepo) AddSections(ctx context.Context, batchID int64, sectionIDs []int64) error {
 	for _, sid := range sectionIDs {
-		if _, err := r.st.db.ExecContext(ctx,
+		if _, err := r.st.dbtx(ctx).ExecContext(ctx,
 			`INSERT INTO batch_sections(batch_id, section_id) VALUES(?,?)`, batchID, sid); err != nil {
 			return mapSQLError(err, "批次区段", "关联")
 		}

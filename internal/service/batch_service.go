@@ -71,9 +71,11 @@ func (s *BatchService) Activate(ctx context.Context, ticketID, version int64, ac
 }
 
 // Seal 融冰封存（事务 T2）：冻结拓扑/覆冰/规则/设备快照，创建批次并推进票至 executing。
+// 整个封存（批次头、快照区段、票状态推进、审计）在同一事务内提交，任一步失败完整回滚，
+// 保证失败后不留残批次头/部分区段，便于排除故障后正常重试。
 func (s *BatchService) Seal(ctx context.Context, ticketID, version int64, actor, idemKey string) (*domain.Batch, error) {
 	var batchID int64
-	err := func(ctx context.Context) error {
+	err := s.r.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, err := s.r.Tickets.Get(ctx, ticketID)
 		if err != nil {
 			return err
@@ -171,7 +173,7 @@ func (s *BatchService) Seal(ctx context.Context, ticketID, version int64, actor,
 			Actor: actor, CreatedAt: now,
 			Detail: map[string]any{"batch_no": b.BatchNo, "rule_version_id": rule.ID, "sections": sectionIDs},
 		})
-	}(ctx)
+	})
 	if err != nil {
 		return nil, err
 	}

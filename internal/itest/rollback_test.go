@@ -3,6 +3,7 @@ package itest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -100,6 +101,97 @@ func TestSealRollbackOnSectionFailure(t *testing.T) {
 	}
 	if b != nil {
 		t.Fatalf("封存失败后不得存在该票的批次")
+	}
+}
+
+// TestSealRollbackMidwayOnSectionWrite 封存中途第二个区段快照写入失败必须整体回滚并允许重试。
+//
+// 复现目标：批次头(Batches.Create)先落库、随后批次区段(AddSections)在写第二条时失败，
+// 接口返回错误但数据库里残留了批次头与部分区段，排除故障后重试封存又提示"批次已存在"。
+// 期望：失败操作完整回滚（批次头、批次区段、票状态推进、审计均不残留），重试封存正常成功。
+func TestSealRollbackMidwayOnSectionWrite(t *testing.T) {
+	s := newStack(t)
+	f := s.setupFixture(t)
+	ctx := chainCtx
+
+	ws, we := testBase.Add(time.Hour), testBase.Add(4*time.Hour)
+	tk := makeTicket(t, s, f, "T-SECFAIL", ws, we)
+	tk, _ = s.Tickets.Approve(ctx, tk.ID, tk.Version, "调度长")
+	addConfirmedMeasures(t, s, f, tk.ID, ws, we)
+	tk, err := s.Batches.Activate(ctx, tk.ID, tk.Version, "调度长")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 故障注入：在 batch_sections 上挂 BEFORE INSERT 触发器，仅当写入第二段时中止，
+	// 精确模拟"第二个区段快照写入失败"。封存的批次头先写入，随后区段写入失败。
+	sec2 := f.Section2
+	inject := fmt.Sprintf(
+		`CREATE TRIGGER trg_seal_section_fail BEFORE INSERT ON batch_sections
+		 WHEN NEW.section_id = %d BEGIN
+		   SELECT RAISE(ABORT, 'injected: second section snapshot write failed');
+		 END`, sec2)
+	if _, err := s.Store.DB().Exec(inject); err != nil {
+		t.Fatalf("挂载故障触发器失败: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = s.Store.DB().Exec(`DROP TRIGGER IF EXISTS trg_seal_section_fail`)
+	})
+
+	// 封存必须因第二个区段写入失败而返回错误。
+	if _, err := s.Batches.Seal(ctx, tk.ID, tk.Version, "调度长", "seal-retry-key"); err == nil {
+		t.Fatalf("第二个区段快照写入失败时封存必须返回错误")
+	}
+
+	// 回滚校验：票仍 isolated，无残留批次行/批次区段/审计
+	tk, _ = s.Tickets.Get(ctx, tk.ID)
+	if tk.Status != domain.TicketIsolated {
+		t.Fatalf("封存失败后票必须保持 isolated, 实际 %s", tk.Status)
+	}
+	if b, _ := s.Repos.Batches.GetByTicket(ctx, tk.ID); b != nil {
+		t.Fatalf("封存失败后不得残留批次头")
+	}
+	var sectionRows int
+	if err := s.Store.DB().QueryRow(
+		`SELECT COUNT(1) FROM batch_sections bs JOIN batches b ON b.id = bs.batch_id
+		 WHERE b.ticket_id = ?`, tk.ID).Scan(&sectionRows); err != nil {
+		t.Fatal(err)
+	}
+	if sectionRows != 0 {
+		t.Fatalf("封存失败后不得残留任何批次区段, 实际 %d", sectionRows)
+	}
+	var auditRows int
+	if err := s.Store.DB().QueryRow(
+		`SELECT COUNT(1) FROM audits WHERE entity_type='batch' AND action='seal'`).Scan(&auditRows); err != nil {
+		t.Fatal(err)
+	}
+	if auditRows != 0 {
+		t.Fatalf("封存失败后不得残留 seal 审计, 实际 %d", auditRows)
+	}
+
+	// 排除故障：撤销触发器后重试封存，应正常成功（而非提示批次已存在）。
+	if _, err := s.Store.DB().Exec(`DROP TRIGGER IF EXISTS trg_seal_section_fail`); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := s.Batches.Seal(ctx, tk.ID, tk.Version, "调度长", "seal-retry-key")
+	if err != nil {
+		t.Fatalf("排除故障后重试封存必须成功, 实际 %v", err)
+	}
+	if batch.Status != domain.BatchExecuting {
+		t.Fatalf("重试封存后批次应 executing, 实际 %s", batch.Status)
+	}
+	// 重试封存应完整写入全部区段快照
+	ids, err := s.Repos.Batches.SectionIDs(ctx, batch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 2 {
+		t.Fatalf("重试封存后批次区段应完整覆盖 2 段, 实际 %d", len(ids))
+	}
+	// 票应推进至 executing
+	tk, _ = s.Tickets.Get(ctx, tk.ID)
+	if tk.Status != domain.TicketExecuting {
+		t.Fatalf("重试封存后票应 executing, 实际 %s", tk.Status)
 	}
 }
 

@@ -37,7 +37,18 @@ func (s *MeasureService) Add(ctx context.Context, ticketID int64, m *domain.Meas
 	if err != nil {
 		return nil, err
 	}
-	_ = sectionIDs
+	// 措施只能绑定本票回路覆盖的区段（封存快照区段），
+	// 不得借用同线路其他回路的区段，否则后续启用校验的覆盖关系会被扰乱。
+	belongsToCircuit := false
+	for _, sid := range sectionIDs {
+		if sid == m.SectionID {
+			belongsToCircuit = true
+			break
+		}
+	}
+	if !belongsToCircuit {
+		return nil, domain.Validation("措施区段不属于本票回路")
+	}
 	if !m.CoversWindow(t.WindowStart, t.WindowEnd) {
 		return nil, domain.Newf(domain.CodeMeasureIncomplete,
 			"措施有效期 [%s,%s) 未覆盖整个作业窗口 [%s,%s)",

@@ -27,7 +27,10 @@ func TestTransitions(t *testing.T) {
 		{"restoration", RestorationApplied, RestorationReleased, true},
 		{"restoration", RestorationReleased, RestorationApplied, false},
 		{"warning", WarningOpen, WarningAcknowledged, true},
+		{"warning", WarningOpen, WarningClosed, true},
+		{"warning", WarningAcknowledged, WarningClosed, true},
 		{"warning", WarningClosed, WarningOpen, false},
+		{"warning", WarningClosed, WarningAcknowledged, false},
 		{"rule", RuleDraft, RuleEnabled, true},
 	}
 	for _, c := range cases {

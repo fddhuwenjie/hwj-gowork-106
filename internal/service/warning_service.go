@@ -86,15 +86,8 @@ func (s *WarningService) Ack(ctx context.Context, id int64, actor string) (*doma
 	return s.setStatus(ctx, id, domain.WarningAcknowledged, actor)
 }
 
-// Close 闭环预警。
+// Close 闭环预警（open 与 acknowledged 均可转为 closed）。
 func (s *WarningService) Close(ctx context.Context, id int64, actor string) (*domain.Warning, error) {
-	w, err := s.r.Warnings.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if w.Status == domain.WarningAcknowledged {
-		return nil, domain.RuleViolation("已确认预警不能直接闭环")
-	}
 	return s.setStatus(ctx, id, domain.WarningClosed, actor)
 }
 

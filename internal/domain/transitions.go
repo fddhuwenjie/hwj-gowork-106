@@ -40,7 +40,7 @@ var transitions = map[string]map[string][]string{
 	},
 	"warning": {
 		WarningOpen:         {WarningAcknowledged, WarningClosed},
-		WarningAcknowledged: {},
+		WarningAcknowledged: {WarningClosed},
 	},
 	"job": {
 		JobPending: {JobRunning},

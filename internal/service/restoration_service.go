@@ -68,7 +68,7 @@ func (s *RestorationService) Apply(ctx context.Context, batchID int64, applicant
 // 票 closed、批次 completed、线路预警闭环；任一失败完整回滚。
 func (s *RestorationService) Review(ctx context.Context, id, version int64, reviewer string, approve bool, reason, actor string) (*ReviewResult, error) {
 	var permit *domain.Permit
-	err := func(ctx context.Context) error {
+	err := s.r.Tx.InTx(ctx, func(ctx context.Context) error {
 		rs, err := s.r.Restorations.Get(ctx, id)
 		if err != nil {
 			return err
@@ -166,7 +166,7 @@ func (s *RestorationService) Review(ctx context.Context, id, version int64, revi
 			EntityType: "permit", EntityID: permit.ID, Action: domain.AuditIssue,
 			Actor: reviewer, Detail: permit, CreatedAt: now,
 		})
-	}(ctx)
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -18,7 +18,7 @@ var transitions = map[string]map[string][]string{
 	"ticket": {
 		TicketDraft:     {TicketSubmitted, TicketCancelled},
 		TicketSubmitted: {TicketApproved, TicketCancelled},
-		TicketApproved:  {TicketIsolated},
+		TicketApproved:  {TicketIsolated, TicketCancelled},
 		TicketIsolated:  {TicketExecuting},
 		TicketExecuting: {TicketSealed},
 		TicketSealed:    {TicketClosed},

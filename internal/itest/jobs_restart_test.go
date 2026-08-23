@@ -229,3 +229,49 @@ func TestUpcomingJob(t *testing.T) {
 		t.Fatalf("去重失败, 实际 %d 条", len(runs))
 	}
 }
+
+// TestUpcomingJobSkipsCancelledTicket 撤销已审批作业票后，临期扫描不再重复入队，
+// 已入队的提醒在重试时被安全跳过（票已非 approved）。
+func TestUpcomingJobSkipsCancelledTicket(t *testing.T) {
+	s := newStack(t)
+	f := s.setupFixture(t)
+	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+
+	tk := makeTicket(t, s, f, "T-UP-CANCEL", testBase.Add(2*time.Hour), testBase.Add(5*time.Hour))
+	tk, err := s.Tickets.Approve(chainCtx, tk.ID, tk.Version, "调度长")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Approve 会推进版本，撤销须使用审批后返回的最新版本。
+	run := jobs.NewUpcomingJob(s.Repos, s.Clk, 24, 5, log)
+	if err := run(chainCtx); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Repos.Jobs.List(chainCtx, domain.JobPending, 0, 10)
+	if len(before) != 1 {
+		t.Fatalf("应入队 1 条提醒, 实际 %d", len(before))
+	}
+
+	// 撤销已审批票后再扫：不新增提醒
+	tk, err = s.Tickets.Cancel(chainCtx, tk.ID, tk.Version, "调度长", "窗口取消")
+	if err != nil {
+		t.Fatalf("撤销失败: %v", err)
+	}
+	if err := run(chainCtx); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.Repos.Jobs.List(chainCtx, domain.JobPending, 0, 10)
+	if len(after) != 1 {
+		t.Fatalf("撤销后不应重复入队, 实际 %d", len(after))
+	}
+
+	// 已入队提醒重试：票已非 approved，应被安全跳过（返回 nil，标记完成）
+	proc := jobs.NewRetryProcessor(s.Repos, s.Clk, log, s.Batches)
+	if err := proc.RunOnce(chainCtx); err != nil {
+		t.Fatalf("撤销后处理已入队提醒不应失败: %v", err)
+	}
+	dead, _ := s.Repos.Jobs.List(chainCtx, domain.JobDead, 0, 10)
+	if len(dead) != 0 {
+		t.Fatalf("撤销后已入队提醒不应判为 dead, 实际 %d", len(dead))
+	}
+}

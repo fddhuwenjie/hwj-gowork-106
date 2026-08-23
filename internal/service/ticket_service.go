@@ -94,14 +94,39 @@ func (s *TicketService) Approve(ctx context.Context, id, version int64, actor st
 	})
 }
 
-// Cancel 撤销作业票。
+// Cancel 撤销作业票：draft/submitted/approved 均可撤销为 cancelled。
+// 撤销在单事务内推进状态、释放已确认安全措施并写入审计（动作 cancel、原因 reason），
+// 保证窗口取消后不悬挂未解除的隔离/接地措施。
 func (s *TicketService) Cancel(ctx context.Context, id, version int64, actor, reason string) (*domain.Ticket, error) {
-	return s.transition(ctx, id, version, domain.TicketCancelled, actor, func(ctx context.Context, t *domain.Ticket) error {
-		if t.Status == domain.TicketApproved {
-			return domain.RuleViolation("审批通过的作业票不可撤销")
+	if reason == "" {
+		return nil, domain.Validation("撤销原因 reason 不能为空")
+	}
+	err := s.r.Tx.InTx(ctx, func(ctx context.Context) error {
+		t, err := s.r.Tickets.Get(ctx, id)
+		if err != nil {
+			return err
 		}
-		return nil
+		if err := domain.EnsureTransition("ticket", t.Status, domain.TicketCancelled); err != nil {
+			return err
+		}
+		now := s.clk.Now()
+		if err := s.r.Tickets.SetStatus(ctx, id, version, domain.TicketCancelled, now); err != nil {
+			return err
+		}
+		// 释放已确认措施：审批通过后可能已布置并确认隔离/接地，撤销时不得遗留。
+		if err := s.r.Measures.ReleaseByTicket(ctx, id, now); err != nil {
+			return err
+		}
+		return audit.Record(ctx, s.r.Tx.Execer(ctx), audit.Entry{
+			EntityType: "ticket", EntityID: id, Action: domain.AuditCancel,
+			Actor: actor, CreatedAt: now,
+			Detail: map[string]any{"from": t.Status, "to": domain.TicketCancelled, "reason": reason},
+		})
 	})
+	if err != nil {
+		return nil, err
+	}
+	return s.r.Tickets.Get(ctx, id)
 }
 
 // Get 读取作业票。

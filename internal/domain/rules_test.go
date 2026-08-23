@@ -12,13 +12,21 @@ func TestTransitions(t *testing.T) {
 		ok               bool
 	}{
 		{"ticket", TicketDraft, TicketSubmitted, true},
+		{"ticket", TicketDraft, TicketCancelled, true},
 		{"ticket", TicketSubmitted, TicketApproved, true},
+		{"ticket", TicketSubmitted, TicketCancelled, true},
 		{"ticket", TicketApproved, TicketIsolated, true},
+		{"ticket", TicketApproved, TicketCancelled, true},
 		{"ticket", TicketIsolated, TicketExecuting, true},
 		{"ticket", TicketExecuting, TicketSealed, true},
 		{"ticket", TicketSealed, TicketClosed, true},
+		// 已开始的作业不可撤销：执行中及之后不得回退到 cancelled。
+		{"ticket", TicketIsolated, TicketCancelled, false},
+		{"ticket", TicketExecuting, TicketCancelled, false},
+		{"ticket", TicketSealed, TicketCancelled, false},
 		{"ticket", TicketDraft, TicketClosed, false},
 		{"ticket", TicketClosed, TicketDraft, false},
+		{"ticket", TicketCancelled, TicketDraft, false},
 		{"batch", BatchExecuting, BatchSealed, true},
 		{"batch", BatchFailed, BatchSealed, true},
 		{"batch", BatchCompleted, BatchExecuting, false},

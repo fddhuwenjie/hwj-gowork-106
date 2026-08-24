@@ -163,7 +163,8 @@ func (s *QueryService) IcingTrend(ctx context.Context, sectionID int64, limit in
 	return res, nil
 }
 
-// ExpiringMeasures 隔离措施即将失效任务（未释放且所属票未关闭）。
+// ExpiringMeasures 隔离措施即将失效任务：已进入隔离/执行流程（票 isolated/executing/sealed）
+// 且未释放的措施，按「当前时间到失效时刻」计算剩余小时数，仅在指定时间窗口内的纳入清单。
 func (s *QueryService) ExpiringMeasures(ctx context.Context, withinHours int) ([]ExpiringMeasureItem, error) {
 	if withinHours <= 0 {
 		withinHours = 4
@@ -179,7 +180,8 @@ func (s *QueryService) ExpiringMeasures(ctx context.Context, withinHours int) ([
 		if err != nil {
 			return nil, err
 		}
-		remaining := now.Sub(m.EffectiveFrom).Hours()
+		// 剩余小时数 = 从当前时间到失效时刻；已失效则归零。
+		remaining := m.EffectiveUntil.Sub(now).Hours()
 		if remaining < 0 {
 			remaining = 0
 		}
